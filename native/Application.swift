@@ -288,14 +288,23 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler, WK
             if !self.file.isDirty { self.adoptDiskVersion(); return }
             guard disk != self.promptedDiskBytes else { return }
             self.promptedDiskBytes = disk
+            let keep = { (choice: String) in
+                if choice == "disk" { self.adoptDiskVersion() } else { self.write(to: url, replacingExternalChanges: true) { _ in } }
+            }
+            // A remembered choice (View > When a File Changes on Disk) skips the question.
+            let defaults = self.app?.defaults ?? .standard
+            if let choice = defaults.string(forKey: "diskChangeChoice") { keep(choice); return }
             let alert = NSAlert()
             alert.messageText = "“\(self.file.name)” changed on disk."
             alert.informativeText = "Another app changed this file while you had unsaved edits."
             alert.addButton(withTitle: "Keep My Version")
             alert.addButton(withTitle: "Use Disk Version")
+            alert.showsSuppressionButton = true
+            alert.suppressionButton?.title = "Don’t ask again"
             alert.beginSheetModal(for: self.window) { response in
-                if response == .alertSecondButtonReturn { self.adoptDiskVersion(); return }
-                self.write(to: url, replacingExternalChanges: true) { _ in }
+                let choice = response == .alertSecondButtonReturn ? "disk" : "mine"
+                if alert.suppressionButton?.state == .on { defaults.set(choice, forKey: "diskChangeChoice") }
+                keep(choice)
             }
         }
     }
@@ -552,7 +561,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private let showsWindows: Bool
     private let reportError: (Error) -> Void
     private let instanceRouter: SingleInstanceRouter?
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
     private var finishedLaunching = false
     private var forwardingLaunch = false
     private var launchURLs: [URL] = []
@@ -649,6 +658,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         defaults.set(sender.representedObject as? String, forKey: "appearance")
         applyAppearance()
     }
+    static let diskChangeChoices: [(title: String, name: String?)] = [("Ask Each Time", nil), ("Keep My Version", "mine"), ("Use Disk Version", "disk")]
+    @objc func chooseDiskChange(_ sender: NSMenuItem) { defaults.set(sender.representedObject as? String, forKey: "diskChangeChoice") }
     @objc func toggleTabs(_ sender: Any?) { defaults.set(!defaults.bool(forKey: "preferTabs"), forKey: "preferTabs") }
     @objc func toggleOutline(_ sender: Any?) { togglePanel("showOutline") }
     @objc func toggleWordCount(_ sender: Any?) { togglePanel("showWordCount") }
@@ -664,6 +675,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             menuItem.title = defaults.bool(forKey: "showWordCount") ? "Hide Word Count" : "Show Word Count"
         } else if menuItem.action == #selector(toggleTabs(_:)) {
             menuItem.state = defaults.bool(forKey: "preferTabs") ? .on : .off
+        } else if menuItem.action == #selector(chooseDiskChange(_:)) {
+            menuItem.state = menuItem.representedObject as? String == defaults.string(forKey: "diskChangeChoice") ? .on : .off
         } else if menuItem.action == #selector(chooseAppearance(_:)) {
             menuItem.state = menuItem.representedObject as? String == defaults.string(forKey: "appearance") ? .on : .off
         }
@@ -936,6 +949,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         documentZoom.addItems(to: view)
         view.addItem(.separator())
         item(view, "Open Documents in Tabs", #selector(toggleTabs(_:)), "", target: self)
+        let diskChange = NSMenu(title: "When a File Changes on Disk")
+        for choice in Self.diskChangeChoices {
+            let entry = NSMenuItem(title: choice.title, action: #selector(chooseDiskChange(_:)), keyEquivalent: "")
+            entry.target = self
+            entry.representedObject = choice.name
+            diskChange.addItem(entry)
+        }
+        let diskChangeItem = NSMenuItem(title: "When a File Changes on Disk", action: nil, keyEquivalent: "")
+        diskChangeItem.submenu = diskChange
+        view.addItem(diskChangeItem)
         item(view, "Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
         let window = menu("Window")
         item(window, "Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")

@@ -301,6 +301,57 @@ import PDFKit
         try? unnamed.rename(to: "Draft")
         check("renaming an untitled document names it for its first save", unnamed.file.url == nil && unnamed.window.title == "Draft.md" && unnamed.file.name == "Draft.md")
         unnamed.closeWithoutPrompt()
+        // Another app changing a file that has unsaved edits.
+        let shared = root.appendingPathComponent("Shared.md")
+        try! "# Shared\n".write(to: shared, atomically: true, encoding: .utf8)
+        reopened.open(shared)
+        _ = await wait { reopened.editors.contains { $0.file.url == shared } }
+        let sharing = reopened.editors.first { $0.file.url == shared }!
+        _ = await ready(sharing, text: "# Shared\n")
+        sharing.show()
+        func changeOnDisk(_ text: String) async {
+            _ = await js(sharing, "window.margin.setSelection(window.margin.getText().length); document.execCommand('insertText', false, 'mine'); void 0")
+            _ = await wait { sharing.file.isDirty }
+            try! text.write(to: shared, atomically: true, encoding: .utf8)
+            sharing.checkDisk()
+        }
+        func sheetButton(_ title: String) -> NSButton? {
+            func find(_ view: NSView) -> NSButton? {
+                if let button = view as? NSButton, button.title == title { return button }
+                for subview in view.subviews { if let found = find(subview) { return found } }
+                return nil
+            }
+            return sharing.window.attachedSheet?.contentView.flatMap(find)
+        }
+        await changeOnDisk("# Theirs 1\n")
+        let asked = await wait { sharing.window.attachedSheet != nil }
+        let dontAsk = sheetButton("Don’t ask again")
+        check("a disk change during edits asks, with a Don’t ask again checkbox, off by default", asked && dontAsk != nil && dontAsk?.state == .off && defaults.string(forKey: "diskChangeChoice") == nil)
+        dontAsk?.performClick(nil)
+        sheetButton("Use Disk Version")?.performClick(nil)
+        let adopted = await wait { sharing.window.attachedSheet == nil && sharing.file.text == "# Theirs 1\n" && !sharing.file.isDirty }
+        check("checking Don’t ask again remembers the choice made", adopted && defaults.string(forKey: "diskChangeChoice") == "disk")
+        await changeOnDisk("# Theirs 2\n")
+        let silent = await wait { sharing.file.text == "# Theirs 2\n" && !sharing.file.isDirty }
+        check("a remembered Use Disk Version applies without asking", silent && sharing.window.attachedSheet == nil)
+        let diskMenu = NSApp.mainMenu!.item(withTitle: "View")!.submenu!.item(withTitle: "When a File Changes on Disk")!.submenu!
+        let chooseDisk = { (title: String) in diskMenu.performActionForItem(at: diskMenu.indexOfItem(withTitle: title)) }
+        let rememberedItem = diskMenu.item(withTitle: "Use Disk Version")!
+        _ = reopened.validateMenuItem(rememberedItem)
+        check("View > When a File Changes on Disk shows the remembered choice", rememberedItem.state == .on)
+        chooseDisk("Keep My Version")
+        await changeOnDisk("# Theirs 3\n")
+        let kept = await wait { self.disk(shared) == "# Theirs 2\nmine" && !sharing.file.isDirty }
+        check("choosing Keep My Version in the menu keeps edits without asking", kept && sharing.window.attachedSheet == nil && defaults.string(forKey: "diskChangeChoice") == "mine")
+        chooseDisk("Ask Each Time")
+        let askItem = diskMenu.item(withTitle: "Ask Each Time")!
+        _ = reopened.validateMenuItem(askItem)
+        await changeOnDisk("# Theirs 4\n")
+        let askedAgain = await wait { sharing.window.attachedSheet != nil }
+        check("Ask Each Time brings the question back", askedAgain && askItem.state == .on && defaults.string(forKey: "diskChangeChoice") == nil)
+        sheetButton("Keep My Version")?.performClick(nil)
+        _ = await wait { sharing.window.attachedSheet == nil && !sharing.file.isDirty }
+        sharing.closeWithoutPrompt()
         // Pasted and dropped images (a private pasteboard leaves the user's clipboard alone).
         let pngRep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 5, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         let png = pngRep.representation(using: .png, properties: [:])!
