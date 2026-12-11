@@ -150,7 +150,7 @@
     check('Dragging below a table cell selects to the end of the cell',getSelection().toString()==='beta gamma',{selected:getSelection().toString()});
     // A line never wraps between a formula and the space after it: pre-wrap would
     // keep that space at the start of the next row, like an indent.
-    const formulas='Arrows are in the direction of influence in the $\\alpha$ plot and the direction of difference in the $\\Psi$ plot, ie. the arrow from limb i to limb j is $\\alpha_{ji}$, but $\\Psi_{ij}$. The locked difference $\\theta^*_i-\\theta^*_j$ (modulo $2\\pi$), comparable with $\\Psi_{ij}$ on the same arrow.';
+    const formulas='Weights are read along the rows in the $\\alpha$ table and down the columns in the $\\Psi$ table, so the entry from item i to item j is $\\alpha_{ji}$, but $\\Psi_{ij}$. The shifted difference $\\theta^*_i-\\theta^*_j$ (modulo $2\\pi$) is comparable with $\\Psi_{ij}$ in the same cell.';
     await setup(formulas+'\n\nEnd.');window.margin.setSelection(window.margin.getText().length);await pause();
     const column=document.querySelector('.cm-content'),indented=[];
     for(let w=200;w<=800;w+=6){
