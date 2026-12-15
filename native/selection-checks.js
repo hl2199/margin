@@ -167,6 +167,40 @@
     }
     column.style.width=column.style.maxWidth='';
     check('A formula and the space after it wrap together, so no row starts with a space',!indented.length,{indented:indented.slice(0,5),count:indented.length});
+    // Tables and diagrams scroll only sideways. Content a pixel taller than its
+    // box would otherwise take the wheel and stop the page from scrolling.
+    await setup('| Name | Value |\n| --- | --- |\n| alpha | $x^2$ |\n| a longer cell that wraps onto a second row when the column is narrow, a longer cell that wraps | 3 |\n\n```mermaid\ngraph TD; A-->B; B-->C\n```\n\nEnd.');
+    document.querySelector('.table-widget').enterCell(1,0);
+    for(let i=0;i<10&&!document.querySelector('.diagram svg');i++)await pause();
+    const vertical=[...document.querySelectorAll('.table-widget, .diagram')].map(box=>{box.scrollTop=10;const moved=box.scrollTop;box.scrollTop=0;return {box:box.className,moved,overflowY:getComputedStyle(box).overflowY,overflow:box.scrollHeight-box.clientHeight};});
+    check('Tables and diagrams never scroll vertically, even while a cell is edited',vertical.length===2&&vertical.every(v=>v.moved===0&&v.overflowY==='hidden')&&document.activeElement?.isContentEditable,{vertical});
+    // Over a table wider than the page, vertical scrolling moves the page and
+    // sideways scrolling the table, even while a cell is edited.
+    const paragraphs=Array.from({length:40},(_,i)=>'Paragraph '+i+' with some words.').join('\n\n');
+    await setup(paragraphs+'\n\n| Name | Setting | Value |\n| --- | --- | --- |\n| alpha | `layout.preferred_column_width=a_long_setting_value_that_makes_this_table_wider_than_the_page` | 1 |\n\n| Short | Table |\n| --- | --- |\n| a | b |\n\n'+paragraphs);
+    scroller.scrollTop=0;
+    for(let i=0;i<80&&document.querySelectorAll('.table-widget').length<2;i++){scroller.scrollTop+=150;await pause();}
+    const [wide,narrow]=document.querySelectorAll('.table-widget');
+    wide.scrollIntoView({block:'center'});await pause();
+    wide.enterCell(1,0);await pause();
+    const cell=document.activeElement;
+    const wheel=(target,deltaX,deltaY)=>{const event=new WheelEvent('wheel',{deltaX,deltaY,deltaMode:0,bubbles:true,cancelable:true});target.dispatchEvent(event);return event.defaultPrevented;};
+    const rest=()=>new Promise(resolve=>setTimeout(resolve,300));
+    const outside=document.querySelector('.cm-line');
+    const top0=scroller.scrollTop,left0=wide.scrollLeft;
+    // A slightly diagonal swipe down: the page moves, the table holds still, and
+    // the swipe is followed after the pointer leaves the table.
+    const downTaken=[wheel(cell,3,40),wheel(cell,-2,40),wheel(cell,3,40),wheel(outside,0,40)];
+    const afterDown={top:scroller.scrollTop-top0,left:wide.scrollLeft-left0};
+    await rest();
+    const sideTaken=[wheel(cell,60,2),wheel(cell,20,-3)];
+    const afterSide={top:scroller.scrollTop-top0,left:wide.scrollLeft-left0};
+    await rest();
+    const laterTaken=wheel(outside,0,40),narrowTaken=wheel(narrow.querySelector('td'),0,120);
+    check('Over a wide table, a swipe is locked to its direction: vertical moves the page, sideways the table, while a cell is edited',
+      wide.scrollWidth>wide.clientWidth&&downTaken.every(Boolean)&&afterDown.top===160&&afterDown.left===0&&sideTaken.every(Boolean)&&afterSide.top===160&&afterSide.left===80&&!laterTaken&&!narrowTaken&&document.activeElement===cell,
+      {afterDown,afterSide,downTaken,sideTaken,laterTaken,narrowTaken,wide:[wide.scrollWidth,wide.clientWidth],editing:document.activeElement===cell});
+    cell.blur();scroller.scrollTop=0;await pause();
     window.selectionResult=results;
   };
 })();

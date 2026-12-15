@@ -957,6 +957,47 @@ const typingAtTables = EditorView.domEventHandlers({
   }
 });
 
+// Wide tables, diagrams and formulas scroll sideways. WebKit hands a whole
+// trackpad gesture to the box under the pointer if it starts with any sideways
+// movement, and the page then stops scrolling. A gesture starting over such a
+// box is taken here instead and, like native scrolling, locked to its main
+// direction: sideways scrolls the box, vertical the page. Once its first event
+// is cancelled, WebKit sends the rest of the gesture (and its momentum) here
+// wherever the pointer goes, so the rest is followed until a pause.
+const sideways = '.table-widget, .diagram, .math-display';
+const gestureGap = 150, lockDistance = 4;
+const splitWheel = ViewPlugin.fromClass(class {
+  constructor(view) {
+    this.gesture = null;
+    this.wheel = event => {
+      if (event.ctrlKey) { this.gesture = null; return; }
+      let gesture = this.gesture;
+      if (gesture && event.timeStamp - gesture.last > gestureGap) gesture = this.gesture = null;
+      if (!gesture) {
+        const box = event.target.closest?.(sideways);
+        if (!event.cancelable || !box || box.scrollWidth <= box.clientWidth) return;
+        gesture = this.gesture = { box, axis: null, x: 0, y: 0 };
+      }
+      gesture.last = event.timeStamp;
+      if (event.cancelable) event.preventDefault();
+      const scale = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? view.scrollDOM.clientHeight : 1;
+      gesture.x += event.deltaX * scale;
+      gesture.y += event.deltaY * scale;
+      if (!gesture.axis) {
+        if (Math.max(Math.abs(gesture.x), Math.abs(gesture.y)) < lockDistance) return;
+        gesture.axis = Math.abs(gesture.x) > Math.abs(gesture.y) ? 'x' : 'y';
+      }
+      // Movement so far, including what arrived before the direction was known.
+      if (gesture.axis === 'x') gesture.box.scrollLeft += gesture.x;
+      else view.scrollDOM.scrollTop += gesture.y;
+      gesture.x = gesture.y = 0;
+    };
+    view.scrollDOM.addEventListener('wheel', this.wheel, { passive: false });
+    this.view = view;
+  }
+  destroy() { this.view.scrollDOM.removeEventListener('wheel', this.wheel); }
+});
+
 /** Wraps the selection in the table cell being edited, if there is one. */
 export function wrapCellSelection(before, after = before) {
   const cell = document.activeElement?.closest?.('.table-widget [contenteditable="true"]');
@@ -971,4 +1012,4 @@ export function tableElement(view, from) {
   return [...view.contentDOM.querySelectorAll('.table-widget')].find(element => element.tableWidget?.from === from) ?? null;
 }
 
-export const livePreview = [editingField, pointerDrag, heldImage, clickedImage, blockField, inlinePreview, diagramAppearance, stableMouseSelection, newLinesAroundTables, typingAtTables];
+export const livePreview = [editingField, pointerDrag, heldImage, clickedImage, blockField, inlinePreview, diagramAppearance, stableMouseSelection, splitWheel, newLinesAroundTables, typingAtTables];

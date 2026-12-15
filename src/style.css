@@ -50,7 +50,7 @@ body.command-down .prose a { cursor:pointer; }
 .prose .frontmatter code { border:1px solid var(--border); border-radius:4px; }
 .math-display { margin:1em 0; text-align:center; overflow-x:auto; overflow-y:hidden; }
 .math-display .katex-display { margin:0; }
-.diagram { margin:0 0 16px; padding:8px 0; text-align:center; overflow-x:auto; }
+.diagram { margin:0 0 16px; padding:8px 0; text-align:center; overflow-x:auto; overflow-y:hidden; }
 .diagram svg { max-width:100%; height:auto; }
 .render-error { color:#b42318; font:13px ui-monospace,monospace; white-space:pre-wrap; }
 .md-task { appearance:none; width:1.08em; height:1.08em; border:1px solid var(--muted); border-radius:3px; margin:0 .17em 0 -1.5em; vertical-align:-.08em; position:relative; background:var(--page); opacity:1; cursor:default; }
@@ -144,7 +144,7 @@ body.command-down .prose a { cursor:pointer; }
 .md-math-space { white-space:nowrap; }
 .block-preview { cursor:text; }
 .block-preview > .math-display, .block-preview > .diagram { margin:0; padding:.4em 0; }
-.table-widget { overflow-x:auto; padding:.3em 0; overflow-wrap:normal; word-break:normal; }
+.table-widget { overflow-x:auto; overflow-y:hidden; padding:.3em 0; overflow-wrap:normal; word-break:normal; }
 .table-widget table { margin:0; }
 /* A table inside a selection shows the drawn highlight through its cells. */
 .md-widget-selected th, .md-widget-selected td { background:transparent !important; }
